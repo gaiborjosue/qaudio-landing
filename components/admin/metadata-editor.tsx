@@ -76,7 +76,13 @@ export function MetadataEditor({
   const [uploading, setUploading] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const form = useRef<HTMLFormElement>(null)
-  const valid = metadataInput.safeParse(draft).success
+  const saveReasonId = useId()
+  const parsed = metadataInput.safeParse(draft)
+  const saveReason = saving
+    ? "Saving this entry…"
+    : uploading > 0
+      ? "Wait for the image upload to finish."
+      : parsed.error?.issues[0]?.message
   const field = (key: keyof MetadataDraft, value: string) =>
     onChange((current) => ({ ...current, [key]: value }))
   return (
@@ -85,7 +91,7 @@ export function MetadataEditor({
       className={styles.editor}
       onSubmit={(event) => {
         event.preventDefault()
-        if (!valid || saving || uploading) return
+        if (!parsed.success || saving || uploading > 0) return
         setError(null)
         startSaving(async () => {
           try {
@@ -122,7 +128,7 @@ export function MetadataEditor({
           />
         </label>
         <label>
-          Address
+          {draft.kind === "brands" ? "Website address for this brand" : "Address"}
           <input
             value={draft.slug}
             maxLength={120}
@@ -151,7 +157,7 @@ export function MetadataEditor({
           </label>
         )}
         {draft.kind === "brands" && (
-          <label>
+          <label className={styles.featured}>
             <input
               type="checkbox"
               checked={draft.featured}
@@ -161,7 +167,7 @@ export function MetadataEditor({
                   featured: event.target.checked,
                 }))
               }
-            />{" "}
+            />
             Show on homepage
           </label>
         )}
@@ -200,6 +206,11 @@ export function MetadataEditor({
             {error}
           </p>
         )}
+        {saveReason && (
+          <p id={saveReasonId} className={styles.saveReason}>
+            {saveReason}
+          </p>
+        )}
         <button
           type="button"
           className={admin.secondary}
@@ -210,8 +221,14 @@ export function MetadataEditor({
         </button>
         <button
           type="submit"
-          className={admin.primary}
-          disabled={!valid || saving || uploading > 0}
+          className={`${admin.primary} ${styles.save}`}
+          aria-disabled={!!saveReason}
+          aria-describedby={saveReason ? saveReasonId : undefined}
+          onClick={(event) => {
+            if (!saveReason) return
+            event.preventDefault()
+            event.currentTarget.focus({ preventScroll: true })
+          }}
         >
           {saving ? "Saving…" : "Save"}
         </button>

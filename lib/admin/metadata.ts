@@ -18,38 +18,49 @@ export class MetadataSaveError extends Error {}
 const slug = z
   .string()
   .trim()
-  .min(1)
-  .max(120)
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  .min(1, "Enter an address.")
+  .max(120, "Use 120 characters or fewer for the address.")
+  .regex(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    "Use lowercase letters and numbers, with single hyphens between words."
+  )
 const file = "[a-zA-Z0-9][a-zA-Z0-9._-]*"
-export const assetPath = (folder: string) =>
+export const assetPath = (folder: string, message = "Choose an image.") =>
   z
     .string()
-    .max(300)
+    .max(300, message)
     .regex(
       new RegExp(
         `^(?:/${folder}/${file}|${folder}/[0-9a-f-]{36}\\.webp|uploads/[0-9a-f-]{36}\\.webp)$`
       ),
-      "Choose an image."
+      message
     )
 const base = {
+  name: z
+    .string()
+    .trim()
+    .min(1, "Enter a name.")
+    .max(120, "Use 120 characters or fewer for the name."),
   slug,
   original_slug: slug.optional(),
-  name: z.string().trim().min(1).max(120),
 }
 export const metadataInput = z
   .discriminatedUnion("kind", [
     z.object({
       ...base,
       kind: z.literal("categories"),
-      wheel_label: z.string().trim().min(1).max(40),
-      artwork_path: assetPath("categories"),
-      scene_path: assetPath("category-scenes"),
+      wheel_label: z
+        .string()
+        .trim()
+        .min(1, "Enter a wheel label.")
+        .max(40, "Use 40 characters or fewer for the wheel label."),
+      artwork_path: assetPath("categories", "Choose a category icon."),
+      scene_path: assetPath("category-scenes", "Choose a background photo."),
     }),
     z.object({
       ...base,
       kind: z.literal("brands"),
-      logo_path: assetPath("brands")
+      logo_path: assetPath("brands", "Choose a valid brand logo or remove it.")
         .nullable()
         .or(z.literal(""))
         .transform((path) => path || null),

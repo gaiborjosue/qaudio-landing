@@ -94,6 +94,25 @@ test("metadata validates legacy and uploaded images, fixed slugs, labels, and pa
   assert(!metadataInput.safeParse({ ...brand, name: "  " }).success)
 })
 
+test("metadata explains the first field blocking Save", () => {
+  const reason = (draft) =>
+    metadataInput.safeParse(draft).error?.issues[0]?.message
+
+  assert.equal(reason({ ...brand, name: "", slug: "" }), "Enter a name.")
+  assert.equal(reason({ ...brand, slug: " " }), "Enter an address.")
+  assert.match(reason({ ...brand, slug: "Test Brand" }), /lowercase letters/)
+  assert.match(reason({ ...brand, logo_path: "bad-logo" }), /valid brand logo/)
+  assert.equal(
+    reason({ ...category, artwork_path: "", scene_path: "" }),
+    "Choose a category icon."
+  )
+  assert.equal(
+    reason({ ...category, scene_path: "" }),
+    "Choose a background photo."
+  )
+  assert.equal(reason({ ...brand, logo_path: "" }), undefined)
+})
+
 test("orders require an exact permutation", () => {
   assert(
     metadataOrder.safeParse({

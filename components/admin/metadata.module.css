@@ -183,6 +183,14 @@
   color: #4a4a4a;
   font-size: 13px;
 }
+.fields > label.featured {
+  display: flex;
+  align-items: center;
+}
+.featured input {
+  flex: none;
+  accent-color: #111;
+}
 .fields input:not([type="file"]):not([type="checkbox"]) {
   width: 100%;
   padding: 9px 11px;
@@ -361,6 +369,28 @@
   gap: 10px;
   padding: 16px 24px;
   border-top: 1px solid #ececec;
+}
+.save[aria-disabled="true"] {
+  border-color: #e6e6e6;
+  background: #e6e6e6;
+  color: #555;
+  cursor: default;
+}
+.saveReason {
+  display: none;
+  flex-basis: 100%;
+  margin: 0;
+  color: #4a4a4a;
+  font-size: 13px;
+  text-align: right;
+}
+.editorActions:has(.save:focus) .saveReason {
+  display: block;
+}
+@media (any-hover: hover) {
+  .editorActions:has(.save:hover) .saveReason {
+    display: block;
+  }
 }
 .error {
   flex-basis: 100%;
