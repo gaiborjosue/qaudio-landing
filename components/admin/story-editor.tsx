@@ -9,7 +9,10 @@ import {
   type PointerEvent,
 } from "react"
 import { Popover } from "@base-ui/react/popover"
-import { Eraser, Info, Move, Plus, Replace, Trash2, X } from "lucide-react"
+import {
+  Eraser, Info, Move, Paintbrush, Plus, Replace, Scan, Trash2, Undo2, X,
+} from "lucide-react"
+import { stageImageMask } from "@/app/admin/image-edit-actions"
 import { mediaUrl } from "@/lib/media"
 import {
   STORY_REGIONS_MAX,
@@ -23,11 +26,18 @@ import {
   type StoryRegion,
 } from "@/lib/admin/story-edits"
 import { type StoryImage } from "@/lib/admin/story-images"
+import { ImageWorkPlaceholder } from "./image-work-placeholder"
 import styles from "./story-editor.module.css"
+import { useImageMask } from "./use-image-mask"
 
 type Region = StoryRegion & { key: string }
 type Operation = Region["operation"]
 type Drag = { pointer: number; start: readonly number[]; box: StoryBox }
+
+const MODES = [
+  { value: "areas", label: "Areas", Icon: Scan },
+  { value: "mask", label: "Mask", Icon: Paintbrush },
+] as const
 
 // What each area can do; its label and the field under it say how.
 const ACTIONS: {
@@ -93,6 +103,7 @@ export function StoryEditor({
   onApply: (input: StoryEditInput) => Promise<string | void>
 }) {
   const id = useId()
+  const [mode, setMode] = useState<"areas" | "mask">("areas")
   const [regions, setRegions] = useState<Region[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   // Drawing where the selected area moves to.
@@ -101,20 +112,51 @@ export function StoryEditor({
   const [instructions, setInstructions] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ path: string; failed: boolean }>()
   const lock = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const slot = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState<number>()
   const active = selected === null ? null : regions[selected]
   const action = ACTIONS.find((item) => item.value === active?.operation)
-  const busy = sending || disabled
+  const showLoader = sending || preview?.path !== image.path
+  const previewFailed = preview?.path === image.path && preview.failed
+  const previewUnavailable = showLoader || previewFailed
+  const busy = previewUnavailable || disabled
+  const masking = mode === "mask"
+  const {
+    canvas: maskCanvas,
+    cursor: maskCursor,
+    cursorStyle,
+    brush,
+    setBrush,
+    size,
+    setSize,
+    painted,
+    canUndo,
+    undo,
+    clear,
+    toBlob,
+    drawing: {
+      onFocus: focusBrush,
+      onBlur: blurBrush,
+      onPointerLeave: leaveMask,
+      onPointerDown: startStroke,
+      onPointerMove: moveBrush,
+      onPointerUp: finishStroke,
+      onPointerCancel: cancelStroke,
+      onLostPointerCapture: loseStroke,
+      onKeyDown: keyBrush,
+    },
+  } = useImageMask(image.width, image.height, busy || !masking)
   const aspectRatio = image.width / image.height
   const full = regions.length >= STORY_REGIONS_MAX
   const parsed = storyEditInput.safeParse({
     image: image.path,
     instructions,
-    regions,
+    regions: masking ? [] : regions,
   })
+  const canApply = parsed.success && (!masking || painted) && !busy
 
   useEffect(() => {
     const element = slot.current
@@ -219,13 +261,47 @@ export function StoryEditor({
             width={image.width}
             height={image.height}
             draggable={false}
+            aria-hidden={previewUnavailable || undefined}
+            onLoad={() => setPreview({ path: image.path, failed: false })}
+            onError={() => setPreview({ path: image.path, failed: true })}
           />
           <div
+            className={styles.maskLayer}
+            hidden={!masking || previewUnavailable}
+            role="group"
+            tabIndex={masking && !busy ? 0 : -1}
+            aria-label="Paint mask"
+            aria-describedby={`${id}-hint`}
+            onFocus={focusBrush}
+            onBlur={blurBrush}
+            onPointerLeave={leaveMask}
+            onPointerDown={startStroke}
+            onPointerMove={moveBrush}
+            onPointerUp={finishStroke}
+            onPointerCancel={cancelStroke}
+            onLostPointerCapture={loseStroke}
+            onKeyDown={keyBrush}
+          >
+            <canvas
+              ref={maskCanvas}
+              width={image.width}
+              height={image.height}
+              aria-hidden="true"
+            />
+            <span
+              ref={maskCursor}
+              className={styles.brushCursor}
+              style={cursorStyle}
+              aria-hidden="true"
+            />
+          </div>
+          <div
             className={styles.layer}
+            hidden={masking || previewUnavailable}
             data-placing={placing || undefined}
             data-full={(!placing && full) || undefined}
             role="group"
-            tabIndex={busy ? -1 : 0}
+            tabIndex={busy || masking ? -1 : 0}
             aria-label={photo ? "Photo" : "Story image"}
             aria-describedby={`${id}-hint`}
             onKeyDown={(event) => {
@@ -352,7 +428,21 @@ export function StoryEditor({
               />
             )}
           </div>
-          {placing && active ? (
+          {showLoader ? (
+            <ImageWorkPlaceholder
+              width={width}
+              height={width === undefined ? undefined : width / aspectRatio}
+              label={sending ? "Editing image" : "Loading image"}
+            />
+          ) : previewFailed ? (
+            <p className={styles.previewError} role="status">
+              Couldn’t load the image preview.
+            </p>
+          ) : masking ? (
+            !painted && (
+              <p className={styles.cue} aria-hidden="true">Paint the area to edit</p>
+            )
+          ) : placing && active ? (
             <div className={styles.banner} role="status">
               Draw where area {selected! + 1} goes
               <button type="button" onClick={() => setPlacing(false)}>
@@ -373,12 +463,28 @@ export function StoryEditor({
         className={styles.panel}
         onSubmit={async (event) => {
           event.preventDefault()
-          if (!parsed.success || busy || lock.current) return
+          if (!parsed.success || !canApply || lock.current) return
           lock.current = true
           setSending(true)
           setError(null)
           try {
-            const problem = await onApply(parsed.data)
+            let input = parsed.data
+            if (masking) {
+              const blob = await toBlob()
+              if (!blob) {
+                setError("Finish painting the mask before applying edits.")
+                return
+              }
+              const form = new FormData()
+              form.set("mask", blob, "mask.png")
+              const staged = await stageImageMask(image.path, form)
+              if ("problem" in staged) {
+                setError(staged.problem)
+                return
+              }
+              input = { ...input, mask: staged.path }
+            }
+            const problem = await onApply(input)
             if (problem) setError(problem)
           } catch {
             setError(
@@ -414,35 +520,117 @@ export function StoryEditor({
                   className={styles.infoPositioner}
                 >
                   <Popover.Popup className={styles.infoPopup}>
-                    <ul>
-                      <li>
-                        Drag on the image to mark an area, then pick what to do
-                        there.
-                      </li>
-                      <li>
-                        Up to {STORY_REGIONS_MAX} areas. Hover one to delete it.
-                      </li>
-                      <li>
-                        Keyboard: Enter on the image adds an area; arrows move
-                        it, Shift + arrows resize, Delete removes.
-                      </li>
-                      <li>
-                        Areas guide the edit; nearby details can change too.
-                      </li>
-                    </ul>
+                    {masking ? (
+                      <ul>
+                        <li>Brush over the part you want to change.</li>
+                        <li>Use the eraser to refine the mask.</li>
+                        <li>Use arrow keys to move the brush. Enter or Space makes a mark.</li>
+                      </ul>
+                    ) : (
+                      <ul>
+                        <li>
+                          Drag on the image to mark an area, then pick what to do
+                          there.
+                        </li>
+                        <li>
+                          Up to {STORY_REGIONS_MAX} areas. Hover one to delete it.
+                        </li>
+                        <li>
+                          Keyboard: Enter on the image adds an area; arrows move
+                          it, Shift + arrows resize, Delete removes.
+                        </li>
+                        <li>
+                          Areas guide the edit; nearby details can change too.
+                        </li>
+                      </ul>
+                    )}
                   </Popover.Popup>
                 </Popover.Positioner>
               </Popover.Portal>
             </Popover.Root>
           </legend>
+          <fieldset className={styles.modes}>
+            <legend className="visually-hidden">Selection mode</legend>
+            {MODES.map(({ value, label, Icon }) => (
+              <label key={value} className={styles.action}>
+                <input
+                  type="radio"
+                  name={`${id}-mode`}
+                  value={value}
+                  checked={mode === value}
+                  onChange={() => {
+                    setMode(value)
+                    setDrag(null)
+                    setPlacing(false)
+                    setError(null)
+                  }}
+                />
+                <Icon size={15} aria-hidden="true" />
+                {label}
+              </label>
+            ))}
+          </fieldset>
           <p id={`${id}-hint`} className="visually-hidden">
-            Drag to mark an area, or press Enter to add one. Arrows move it,
-            Shift + arrows resize.
+            {masking
+              ? "Drag to brush over the image. Use arrow keys to move the brush and Enter or Space to apply it."
+              : "Drag to mark an area, or press Enter to add one. Arrows move it, Shift + arrows resize."}
           </p>
-          {full && (
+          {masking && (
+            <div className={styles.maskTools}>
+              <div className={styles.brushTools} role="group" aria-label="Mask tools">
+                <button
+                  type="button"
+                  aria-label="Brush"
+                  title="Brush"
+                  aria-pressed={brush === "paint"}
+                  onClick={() => setBrush("paint")}
+                >
+                  <Paintbrush size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Eraser"
+                  title="Eraser"
+                  aria-pressed={brush === "erase"}
+                  onClick={() => setBrush("erase")}
+                >
+                  <Eraser size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Undo stroke"
+                  title="Undo stroke"
+                  disabled={!canUndo}
+                  onClick={undo}
+                >
+                  <Undo2 size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Clear mask"
+                  title="Clear mask"
+                  disabled={!canUndo}
+                  onClick={clear}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <label className={styles.brushSize}>
+                <span>Size</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={30}
+                  value={size}
+                  onChange={(event) => setSize(event.target.valueAsNumber)}
+                />
+              </label>
+            </div>
+          )}
+          {!masking && full && (
             <p className={styles.hint}>Up to {STORY_REGIONS_MAX} areas.</p>
           )}
-          {active && action && (
+          {!masking && active && action && (
             <section
               className={styles.area}
               aria-label={`Area ${selected! + 1}`}
@@ -507,20 +695,21 @@ export function StoryEditor({
               </button>
             </section>
           )}
-          {regions.length > 0 && !active && (
+          {!masking && regions.length > 0 && !active && (
             <p className={styles.hint}>Select an area to edit.</p>
           )}
           <label className={styles.field}>
-            Overall changes
+            {masking ? "Describe the edit" : "Overall changes"}
             <textarea
               rows={3}
               maxLength={2000}
               value={instructions}
-              placeholder="Anything else? Works without areas too."
+              placeholder={masking ? undefined : "Anything else? Works without areas too."}
+              required={masking}
               onChange={(event) => setInstructions(event.target.value)}
             />
           </label>
-          {(regions.length > 0 || instructions.trim()) && !parsed.success && (
+          {!masking && (regions.length > 0 || instructions.trim()) && !parsed.success && (
             <p className={styles.hint} role="status">
               {parsed.error.issues[0]?.message}
             </p>
@@ -533,7 +722,7 @@ export function StoryEditor({
           <button
             type="submit"
             className={styles.submit}
-            disabled={!parsed.success || busy}
+            disabled={!canApply}
           >
             {sending ? (photo ? "Editing…" : "Sending…") : "Apply edits"}
           </button>

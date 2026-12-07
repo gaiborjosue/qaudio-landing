@@ -59,7 +59,7 @@ registerHooks({
 
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://media.example"
 const edits = await import("../lib/admin/story-edits.ts")
-const { applyImageEdit } = await import("../app/admin/image-edit-actions.ts")
+const { applyImageEdit, stageImageMask } = await import("../app/admin/image-edit-actions.ts")
 const { editStory, designStory } = await import("../agent/lib/story.ts")
 const { reviewStory } = await import("../agent/lib/story-review.ts")
 const { default: designTool } = await import("../agent/tools/design_story.ts")
@@ -277,46 +277,75 @@ test("invalid geometry, empty edits, missing destinations and foreign paths are 
     )
 })
 
-test("Klein receives the current image first and only its supported quality settings", () => {
+test("whole-image edits request FLUX 3.1 Quality with the current design first", () => {
   const body = edits.storyEditRequest(
     { ...base, photos: ["products/new.webp", source, "products/new.webp"] },
     "data:image/jpeg;base64,original",
     url
   )
-  assert.equal(body.model, "black-forest-labs/flux-3-image-klein")
+  assert.equal(body.model, "black-forest-labs/flux-3-1-image")
   assert.equal(body.resolution, "2K")
   assert.equal(body.aspect_ratio, "9:16")
   assert.equal(body.output_format, "jpeg")
   assert.equal(body.n, 1)
-  assert.equal(body.quality, undefined)
+  assert.equal(body.quality, "high")
   assert.equal(body.background, undefined)
+  assert.equal(body.provider, undefined)
   assert.deepEqual(
     body.input_references.map((row) => row.image_url.url),
     ["data:image/jpeg;base64,original", url("products/new.webp")]
   )
 })
 
-test("the prompt follows BFL's New, Remove and Move table without losing selected coordinates", () => {
+test("region edits send FLUX 3.1 boxes as OpenRouter provider options", () => {
   const regions = [
     region("change", { instruction: 'Text reading exactly "SAVE 25%".' }),
     region("add", { instruction: "A small white star" }),
     region("remove"),
     region("move", { target: [500, 100, 800, 700] }),
   ]
-  const prompt = edits.storyEditPrompt({ ...base, regions })
-  const rows = JSON.parse(prompt.slice(prompt.lastIndexOf("\n\n") + 2))
-  assert.deepEqual(rows[0], {
-    id: "region_1",
-    from: null,
-    src_bbox: null,
-    tgt_bbox: regions[0].box,
-    desc: regions[0].instruction,
+  const { provider, prompt } = edits.storyEditRequest(
+    { ...base, regions },
+    "data:image/jpeg;base64,original",
+    url
+  )
+  assert.deepEqual(provider, {
+    options: {
+      "black-forest-labs": {
+        bounding_boxes: [
+          {
+            id: "region_1",
+            from: "target",
+            tgt_bbox: [0.1, 0.2, 0.4, 0.8],
+            desc: regions[0].instruction,
+          },
+          {
+            id: "region_2",
+            from: "target",
+            tgt_bbox: [0.1, 0.2, 0.4, 0.8],
+            desc: regions[1].instruction,
+          },
+          {
+            id: "region_3",
+            from: "ref_image_0",
+            src_bbox: [0.1, 0.2, 0.4, 0.8],
+            tgt_bbox: null,
+            desc: "The content to remove from this source region.",
+          },
+          {
+            id: "region_4",
+            from: "ref_image_0",
+            src_bbox: [0.1, 0.2, 0.4, 0.8],
+            tgt_bbox: [0.5, 0.1, 0.8, 0.7],
+            desc: "The existing content in this source region, unchanged in appearance.",
+          },
+        ],
+      },
+    },
   })
-  assert.equal(rows[1].from, null)
-  assert.equal(rows[2].from, "ref_image_0")
-  assert.deepEqual(rows[2].src_bbox, regions[2].box)
-  assert.equal(rows[2].tgt_bbox, null)
-  assert.deepEqual(rows[3].tgt_bbox, regions[3].target)
+  for (const { id } of provider.options["black-forest-labs"].bounding_boxes)
+    assert.ok(prompt.includes(`<${id}>`))
+  assert.doesNotMatch(prompt, /src_bbox|tgt_bbox/)
   assert.match(prompt, /everything outside the edited regions unchanged/)
   assert.match(prompt, /Preserve the Q Audio logo exactly/)
   assert.match(prompt, /1080 × 1920/)
@@ -365,7 +394,7 @@ test("keyboard box movement and resizing stay inside the image without coordinat
   )
 })
 
-test("background completion uses Klein and preserves the whole source inside the text-safe frame", async () => {
+test("FLUX 3.1 background completion anchors the full source inside the text-safe frame", async () => {
   const bytes = await sharp({
     create: { width: 1024, height: 1536, channels: 3, background: "#d3ad68" },
   })
@@ -383,12 +412,15 @@ test("background completion uses Klein and preserves the whole source inside the
   assert.equal(body.resolution, "2K")
   assert.match(body.prompt, /continue seamlessly to all four edges/)
   assert.match(body.prompt, /not a blank margin or a mask/)
-  const [row] = JSON.parse(
-    body.prompt.slice(body.prompt.lastIndexOf("\n\n") + 2)
-  )
-  assert.deepEqual(row.src_bbox, [0, 0, 1000, 1000])
+  assert.equal(body.quality, "high")
+  const [row] = body.provider.options["black-forest-labs"].bounding_boxes
+  assert.equal(row.from, "ref_image_0")
+  assert.deepEqual(row.src_bbox, [0, 0, 1, 1])
   const [top, left, bottom, right] = row.tgt_bbox
-  assert.ok(top >= 130 && bottom <= 823 && left >= 59 && right <= 941)
+  assert.ok(top >= 250 / 1920 && bottom <= (1920 - 340) / 1920)
+  assert.ok(left >= 64 / 1080 && right <= (1080 - 64) / 1080)
+  const aspect = ((right - left) * 1080) / ((bottom - top) * 1920)
+  assert.ok(Math.abs(aspect - 1024 / 1536) < 1e-6)
   assert.deepEqual(
     Buffer.from(body.input_references[0].image_url.url.split(",")[1], "base64"),
     bytes
@@ -445,7 +477,8 @@ async function fixture(t, options = {}) {
           return {
             async download(path) {
               downloads.push(path)
-              return { data: new Blob([image]), error: null }
+              const staged = uploads.find((upload) => upload.path === path)
+              return { data: new Blob([staged?.bytes ?? image]), error: null }
             },
             async upload(path, bytes, config) {
               assert.equal(bucket, "chat-uploads")
@@ -503,7 +536,7 @@ async function fixture(t, options = {}) {
   return { sent, uploads, downloads }
 }
 
-test("uploaded photo edits verify the admin and call Klein once with the selected image and photo framing", async (t) => {
+test("uploaded photo edits verify the admin and send one FLUX 3.1 request with photo framing", async (t) => {
   const f = await fixture(t, { width: 800, height: 600 })
   const session = "00000000-0000-4000-8000-000000000001"
   const path = `uploads/chat/${session}/00000000-0000-4000-8000-000000000002.jpg`
@@ -523,6 +556,7 @@ test("uploaded photo edits verify the admin and call Klein once with the selecte
   const [{ body }] = f.sent
   assert.equal(body.model, edits.STORY_EDIT_MODEL)
   assert.equal(body.aspect_ratio, "auto")
+  assert.equal(body.quality, "high")
   assert.equal(body.input_references.length, 1)
   assert.match(
     body.input_references[0].image_url.url,
@@ -530,8 +564,9 @@ test("uploaded photo edits verify the admin and call Klein once with the selecte
   )
   assert.match(body.prompt, /source photo's aspect ratio/)
   assert.doesNotMatch(body.prompt, /Instagram|1080 × 1920/)
-  const [box] = JSON.parse(body.prompt.split("\n\n").at(-1))
-  assert.deepEqual(box.src_bbox, input.regions[0].box)
+  const [box] = body.provider.options["black-forest-labs"].bounding_boxes
+  assert.deepEqual(box.src_bbox, [0.1, 0.2, 0.4, 0.8])
+  assert.equal(box.tgt_bbox, null)
   assert.equal(f.uploads.length, 1)
   assert.ok(f.uploads[0].path.startsWith(`uploads/chat/${session}/`))
   assert.notEqual(f.uploads[0].path, path)
@@ -542,6 +577,112 @@ test("uploaded photo edits verify the admin and call Klein once with the selecte
   })
   assert.equal((await sharp(f.uploads[0].bytes).metadata()).format, "jpeg")
 })
+
+async function paintedMask(width, height) {
+  const pixels = Buffer.alloc(width * height * 4)
+  for (let y = height / 4; y < height * 3 / 4; y++) {
+    for (let x = width / 4; x < width * 3 / 4; x++) {
+      pixels[(y * width + x) * 4 + 3] = 255
+    }
+  }
+  const bytes = await sharp(pixels, { raw: { width, height, channels: 4 } })
+    .png().toBuffer()
+  const form = new FormData()
+  form.set("mask", new Blob([bytes], { type: "image/png" }), "mask.png")
+  return form
+}
+
+async function grayAt(bytes, left, top) {
+  const [value] = await sharp(bytes)
+    .extract({ left, top, width: 1, height: 1 })
+    .greyscale().raw().toBuffer()
+  return value
+}
+
+const privatePhoto = "uploads/chat/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002.jpg"
+
+test("masked photo edits stage privately, send a binary PNG, and restore the unpainted source at its original size", async (t) => {
+  const edited = await sharp({
+    create: { width: 1200, height: 900, channels: 3, background: "#ddd" },
+  }).jpeg().toBuffer()
+  const f = await fixture(t, { width: 800, height: 600, replies: [edited] })
+  const form = await paintedMask(800, 600)
+  const admin = globalThis.storyFixture.admin
+  globalThis.storyFixture.admin = null
+  assert.match((await stageImageMask(privatePhoto, form)).problem, /Sign in/)
+  assert.deepEqual(f.uploads, [])
+  globalThis.storyFixture.admin = admin
+
+  const { path: mask } = await stageImageMask(privatePhoto, form)
+  assert.match(mask, /^uploads\/chat\/.+\.webp$/)
+  assert.equal(f.uploads[0].config.contentType, "image/webp")
+  const result = await applyImageEdit({ ...base, image: privatePhoto, mask })
+  assert.equal(result.cost, 0.014)
+  assert.deepEqual(f.downloads, [privatePhoto, mask])
+  assert.equal(f.sent.length, 1)
+  const [{ body }] = f.sent
+  assert.equal(body.output_format, "png")
+  assert.equal(body.input_references.length, 1)
+  const options = body.provider.options["black-forest-labs"]
+  assert.deepEqual(Object.keys(options), ["mask"])
+  assert.match(options.mask, /^data:image\/png;base64,/)
+  const png = Buffer.from(options.mask.split(",")[1], "base64")
+  assert.equal(await grayAt(png, 20, 20), 0)
+  assert.equal(await grayAt(png, 400, 300), 255)
+
+  const { bytes: saved } = f.uploads[1]
+  assert.deepEqual([result.image.width, result.image.height], [800, 600])
+  assert.ok(Math.abs(await grayAt(saved, 20, 20) - 51) <= 2)
+  assert.ok(Math.abs(await grayAt(saved, 400, 300) - 221) <= 2)
+})
+
+test("a mask from an image of a different size fails before requesting a photo edit", async (t) => {
+  const f = await fixture(t, { width: 800, height: 600 })
+  const { path: mask } = await stageImageMask(privatePhoto, await paintedMask(400, 300))
+  const result = await applyImageEdit({ ...base, image: privatePhoto, mask })
+  assert.ok(result.problem)
+  assert.equal(f.sent.length, 0)
+})
+
+test("story edit payloads carry a private mask reference and exclude simultaneous area edits", () => {
+  const mask = privatePhoto.replace(".jpg", ".webp")
+  const input = edits.storyEditInput.parse({ ...base, mask })
+  assert.deepEqual(edits.readStoryEdit(edits.storyEditMessage(input)), input)
+  for (const changes of [
+    { mask: "uploads/public-mask.webp" },
+    { regions: [region("remove")] },
+    { instructions: "" },
+    { photos: [mask] },
+    { photos: Array.from({ length: 9 }, (_, index) => `products/test-${index}.webp`) },
+  ]) {
+    assert.equal(edits.storyEditInput.safeParse({ ...input, ...changes }).success, false)
+  }
+})
+
+for (const wrongShape of [false, true]) {
+  test(`masked Story edits ${wrongShape ? "refuse a wrong-shaped result" : "restore the unpainted design in the Story frame"}`, async (t) => {
+    const edited = await sharp({
+      create: { width: wrongShape ? 960 : 540, height: 960, channels: 3, background: "#ddd" },
+    }).jpeg().toBuffer()
+    const f = await fixture(t, { replies: [edited] })
+    const { path: mask } = await stageImageMask(source, await paintedMask(1080, 1920))
+    const result = await editStory({ ...base, mask }, ctx)
+    assert.equal(result.usage[0].costUsd, 0.014)
+    assert.equal(f.sent.length, 1)
+    assert.equal(f.sent[0].body.aspect_ratio, "9:16")
+    assert.match(f.sent[0].body.provider.options["black-forest-labs"].mask, /^data:image\/png;base64,/)
+    if (wrongShape) {
+      assert.match(result.problem, /wrong shape/)
+      assert.equal(f.uploads.length, 1)
+    } else {
+      const [image] = result.images
+      assert.deepEqual([image.width, image.height], [1080, 1920])
+      const { bytes } = f.uploads[1]
+      assert.ok(Math.abs(await grayAt(bytes, 20, 20) - 51) <= 2)
+      assert.ok(Math.abs(await grayAt(bytes, 540, 960) - 221) <= 2)
+    }
+  })
+}
 
 for (const [name, definition, input] of [
   ["first design", designTool, first],
@@ -631,7 +772,7 @@ test("an invalid source frame is refused before charging", async (t) => {
   assert.equal(f.sent.length, 0)
 })
 
-test("a wrong-aspect initial design gets one Klein background edit, never a second GPT generation", async (t) => {
+test("a wrong-aspect initial design gets one FLUX 3.1 background edit", async (t) => {
   const wrong = await sharp({
     create: { width: 1024, height: 1536, channels: 3, background: "#c9a368" },
   })

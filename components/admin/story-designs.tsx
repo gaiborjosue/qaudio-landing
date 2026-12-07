@@ -3,8 +3,8 @@
 import { memo, useEffect, useRef, useState } from "react"
 import { Maximize2, Pencil, X } from "lucide-react"
 import type { EveToolPart } from "eve/react"
-import { AsciiWake } from "@/components/ascii-wake"
 import type { ChatActions } from "./chat-actions"
+import { ImageWorkPlaceholder } from "./image-work-placeholder"
 import { StoryEditor } from "./story-editor"
 import { storyEditMessage } from "@/lib/admin/story-edits"
 import { storyProgress, type StoryImage } from "@/lib/admin/story-images"
@@ -110,32 +110,18 @@ export const StoryDesigns = memo(function StoryDesigns({
 
   if (designing) {
     const percent = Math.round(progress * 100)
+    const label = editing ? "Editing the story" : "Designing the story"
     return (
       <section className={styles.story} aria-label="Story design">
-        <div
-          className={styles.storyFrame}
-          role="progressbar"
-          aria-label={editing ? "Editing the story" : "Designing the story"}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-        >
-          <div className={styles.storyWake}>
-            <AsciiWake
-              width={FRAME_W}
-              height={FRAME_H}
-              size={9}
-              shape="field"
-              decorative
-            />
-          </div>
-          <span className={styles.storyPercent} aria-hidden="true">
-            {percent}%
-          </span>
+        <div className={styles.storyFrame}>
+          <ImageWorkPlaceholder
+            width={FRAME_W}
+            height={FRAME_H}
+            label={label}
+            percent={percent}
+          />
         </div>
-        <p className={styles.hint}>
-          {editing ? "Editing the story…" : "Designing the story…"}
-        </p>
+        <p className={styles.hint}>{label}…</p>
       </section>
     )
   }

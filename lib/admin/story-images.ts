@@ -53,8 +53,8 @@ export const SHOP_ADDRESS = "5 Brookline Street, Cambridge, MA"
  * 1080 × 1330 band nothing covers (Moonb's 2026 story specs: y = 250 to
  * 1580). The side margin keeps lettering off the screen's edge.
  * The scene continues through those strips; they are never blank margins.
- * Every design is fitted to this canvas, extending its background with
- * Klein first if needed, and the chat's large view can show the zone.
+ * Every design is fitted to this canvas after extending its background if
+ * needed. The chat’s large view can show the zone.
  */
 export const STORY_FRAME = {
   width: 1080,

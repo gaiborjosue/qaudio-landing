@@ -2,7 +2,7 @@ import sharp from "sharp"
 import { STORY_FRAME, storyNeedsBackground } from "../../lib/admin/story-images"
 
 // Normalize only a full-bleed story. A different aspect ratio must first
-// have its background extended with Klein in story.ts; never add flat bands
+// have its background extended in story.ts; never add flat bands
 // or crop away foreground content to force the frame.
 const { width: W, height: H } = STORY_FRAME
 

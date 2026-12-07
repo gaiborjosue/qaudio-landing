@@ -34,22 +34,61 @@
   height: 100%;
   user-select: none;
 }
+.canvas img[aria-hidden="true"] {
+  visibility: hidden;
+}
+.previewError {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 12px;
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+}
 
 /* Drawing */
 
-.layer {
+.layer,
+.maskLayer {
   position: absolute;
   inset: 0;
   touch-action: none;
   cursor: crosshair;
 }
-.layer:focus-visible {
+.layer:focus-visible,
+.maskLayer:focus-visible {
   outline: 2px solid #fff;
   outline-offset: -4px;
   border-radius: 18px;
 }
 .layer[data-full] {
   cursor: default;
+}
+.maskLayer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.52;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
+  pointer-events: none;
+}
+.brushCursor {
+  position: absolute;
+  translate: -50% -50%;
+  visibility: hidden;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.75);
+  pointer-events: none;
+}
+.brushCursor[data-visible] {
+  visibility: visible;
+}
+.maskLayer:active ~ .cue {
+  visibility: hidden;
 }
 /* Drawing a destination draws over the areas. */
 .layer[data-placing] .region,
@@ -334,13 +373,25 @@
   font-weight: 500;
 }
 /* What to do: one choice of four, as a segmented control. */
-.panel .actions {
+.panel .actions,
+.panel .modes {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
   padding: 3px;
   border-radius: 11px;
   background: rgb(255 255 255 / 0.08);
+}
+.panel .modes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.modes .action {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px;
 }
 .action {
   position: relative;
@@ -374,6 +425,52 @@
 .action:has(input:focus-visible) {
   outline: 2px solid #fff;
   outline-offset: 2px;
+}
+.maskTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.brushTools {
+  display: flex;
+  gap: 2px;
+}
+.brushTools button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgb(255 255 255 / 0.72);
+  cursor: pointer;
+}
+.brushTools button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.08);
+  color: #fff;
+}
+.brushTools button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+}
+.brushSize {
+  display: flex;
+  flex: 1 1 84px;
+  align-items: center;
+  gap: 7px;
+  color: rgb(255 255 255 / 0.8);
+  font-size: 12px;
+}
+.brushSize input {
+  width: 100%;
+  min-width: 42px;
+  min-height: 34px;
+  margin: 0;
+  accent-color: #fff;
+  cursor: pointer;
 }
 .destination {
   display: flex;
@@ -448,7 +545,7 @@
   opacity: 0.45;
   cursor: default;
 }
-.panel :is(button, textarea):focus-visible {
+.panel :is(button, textarea, input[type="range"]):focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }

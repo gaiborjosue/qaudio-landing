@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { X } from "lucide-react"
+import { ChevronDown, X } from "lucide-react"
 import { applyImageEdit } from "@/app/admin/image-edit-actions"
 import { CHAT_BUCKET } from "@/lib/admin/media-lifecycle"
 import { formatCost } from "@/lib/admin/response-usage"
@@ -98,24 +98,31 @@ export function ImageEditDialog({
       <div className={styles.storyViewerBar}>
         <span className={styles.storyViewerTitle}>Edit image</span>
         {versions.length > 0 && (
-          <select
-            ref={versionPicker}
-            className={styles.imageEditVersion}
-            aria-label="Image version"
-            value={selected}
-            disabled={pending}
-            onChange={(event) => {
-              setSelected(Number(event.target.value))
-              setDownloadError(false)
-            }}
-          >
-            <option value={0}>Original</option>
-            {versions.map(({ image }, index) => (
-              <option key={image.path} value={index + 1}>
-                Edit {index + 1}
-              </option>
-            ))}
-          </select>
+          <div className={styles.imageEditVersionField}>
+            <select
+              ref={versionPicker}
+              className={styles.imageEditVersion}
+              aria-label="Image version"
+              value={selected}
+              disabled={pending}
+              onChange={(event) => {
+                setSelected(Number(event.target.value))
+                setDownloadError(false)
+              }}
+            >
+              <option value={0}>Original</option>
+              {versions.map(({ image }, index) => (
+                <option key={image.path} value={index + 1}>
+                  Edit {index + 1}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className={styles.imageEditVersionIcon}
+              size={14}
+              aria-hidden="true"
+            />
+          </div>
         )}
         {version && (
           <>

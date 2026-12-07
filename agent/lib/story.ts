@@ -6,9 +6,11 @@ import {
   requestStoryImages,
   storyPhotos,
   storyRequest,
+  type DecodedImage,
   type StoryImage,
   type StoryInput,
 } from "../../lib/admin/story-images"
+import { readImageMask } from "../../lib/admin/image-mask"
 import { BRAND_LOGO_PNG } from "./brand-logo"
 import type { ModelCost } from "../../lib/admin/model-cost"
 import { fitStoryFrame } from "./story-frame"
@@ -56,9 +58,11 @@ export async function designStory(
         )
       )
     )
-    return storyRequest({ ...input, photos }, BRAND_LOGO_PNG, (path) =>
-      urls.get(path)!
-    )
+    return {
+      body: storyRequest({ ...input, photos }, BRAND_LOGO_PNG, (path) =>
+        urls.get(path)!
+      ),
+    }
   })
 }
 
@@ -84,6 +88,9 @@ export async function editStory(input: StoryEditInput, ctx: CallerContext) {
     )
       throw new Error("not a story frame")
     const source = `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`
+    const mask = parsed.data.mask
+      ? await readImageMask(supabase, parsed.data.mask, bytes)
+      : undefined
     const urls = new Map(
       await Promise.all(
         parsed.data.photos.map(
@@ -92,7 +99,15 @@ export async function editStory(input: StoryEditInput, ctx: CallerContext) {
         )
       )
     )
-    return storyEditRequest(parsed.data, source, (path) => urls.get(path)!)
+    return {
+      body: storyEditRequest(
+        parsed.data,
+        source,
+        (path) => urls.get(path)!,
+        mask?.dataUrl
+      ),
+      preserve: mask?.apply,
+    }
   })
 }
 
@@ -100,17 +115,17 @@ type StoryResult =
   | { images: StoryImage[]; cost: number | null; usage: ModelCost[] }
   | { problem: string; usage?: ModelCost[] }
 
+type PrepareStoryImage = (
+  supabase: ReturnType<typeof callerSupabase>
+) => Promise<{
+  body: ReturnType<typeof storyRequest> | ReturnType<typeof storyEditRequest>
+  preserve?: (image: DecodedImage) => Promise<Uint8Array>
+}>
+
 /** Auth precedes paid work; catch every step error so paid calls never retry. */
 async function runStory(
   ctx: CallerContext,
-  request: (
-    supabase: ReturnType<typeof callerSupabase>
-  ) =>
-    | ReturnType<typeof storyRequest>
-    | ReturnType<typeof storyEditRequest>
-    | Promise<
-        ReturnType<typeof storyRequest> | ReturnType<typeof storyEditRequest>
-      >
+  request: PrepareStoryImage
 ): Promise<StoryResult> {
   const usage: ModelCost[] = []
   try {
@@ -135,19 +150,20 @@ async function runStory(
 
 async function makeStory(
   supabase: ReturnType<typeof callerSupabase>,
-  request: Parameters<typeof runStory>[1],
+  request: PrepareStoryImage,
   ctx: CallerContext,
   usage: ModelCost[]
 ): Promise<StoryResult> {
-  let body
+  let prepared
   try {
-    body = await request(supabase)
+    prepared = await request(supabase)
   } catch {
     return {
       problem:
         "Couldn't read that story image. Use a generated 1080 × 1920 story from this chat.",
     }
   }
+  const { body, preserve } = prepared
   const result = await requestStoryImages(body, process.env.OPENROUTER_API_KEY)
   if ("problem" in result)
     return { ...result, usage: [{ model: body.model, costUsd: null }] }
@@ -156,7 +172,12 @@ async function makeStory(
   let cost = result.cost
   for (let image of result.images.slice(0, 1)) {
     if (storyNeedsBackground(image.width, image.height)) {
-      // One bounded Klein edit completes a wrong-aspect result. Never loop
+      if (preserve)
+        return {
+          problem: "The image service returned the wrong shape for the masked edit.",
+          usage,
+        }
+      // One background edit completes a wrong-aspect result. Never loop
       // or resubmit the GPT generation if extension fails or times out.
       const extension = storyBackgroundRequest(image)
       const extended = await requestStoryImages(
@@ -183,7 +204,7 @@ async function makeStory(
     // Instagram's own 1080 × 1920 frame, whatever size came back.
     let fitted
     try {
-      fitted = await fitStoryFrame(image.bytes)
+      fitted = await fitStoryFrame(preserve ? await preserve(image) : image.bytes)
     } catch {
       continue
     }
