@@ -590,7 +590,10 @@ test("Sol routing uses medium effort, shares the local ChatGPT guard, and never 
       assert.equal(mainChatModel.options[PLAN_MODEL_ID].reasoning, "medium")
       assert.equal(mainChatModel.options["sol-low"].model, mainModel)
       assert.equal(mainChatModel.options[FAST_MODEL_ID].model, fastModel)
-      assert.equal(mainChatModel.options[FAST_MODEL_ID].reasoning, "xhigh")
+      assert.equal(
+        mainChatModel.options[FAST_MODEL_ID].reasoning,
+        "provider-default"
+      )
       assert.match(
         mainChatModel.options[FAST_MODEL_ID].description,
         /Google Business/
@@ -604,9 +607,7 @@ test("Sol routing uses medium effort, shares the local ChatGPT guard, and never 
       assert.equal(mainChatModel.fallback.reasoning, "low")
       for (const flow of FLOWS)
         assert.ok(
-          mainChatModel.options["sol-low"].description.includes(
-            flow.trigger
-          )
+          mainChatModel.options["sol-low"].description.includes(flow.trigger)
         )
       if (local)
         await assert.rejects(
@@ -622,7 +623,8 @@ test("Sol routing uses medium effort, shares the local ChatGPT guard, and never 
   }
 })
 
-test("production requests use Sol medium and Ember xhigh through OpenRouter with cost receipts", async () => {
+test("production requests use Sol medium and Ember 1.1 max through OpenRouter with cost receipts", async () => {
+  const emberRoute = "meta/muse-ember-1.1"
   const keys = ["NODE_ENV", "DEBUG_DEV_MODE", "EVE_DEV", "OPENROUTER_API_KEY"]
   const original = Object.fromEntries(
     keys.map((key) => [key, process.env[key]])
@@ -654,7 +656,8 @@ test("production requests use Sol medium and Ember xhigh through OpenRouter with
           prompt_tokens: 10,
           completion_tokens: 2,
           total_tokens: 12,
-          cost: 0.002,
+          // A zero-cost receipt must survive the bridge to Eve, even on a paid route.
+          cost: request.model === emberRoute ? 0 : 0.002,
         },
       })
     }
@@ -696,11 +699,11 @@ test("production requests use Sol medium and Ember xhigh through OpenRouter with
       prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
     })
     assert.equal(requests.length, 2)
-    assert.equal(requests[1].model, "meta/muse-ember")
-    assert.equal(requests[1].reasoning.effort, "xhigh")
+    assert.equal(requests[1].model, emberRoute)
+    assert.equal(requests[1].reasoning.effort, "max")
     assert.equal(requests[1].usage.include, true)
-    assert.equal(fastResult.providerMetadata.openrouter.usage.cost, 0.002)
-    assert.equal(fastResult.providerMetadata.gateway.cost, 0.002)
+    assert.equal(fastResult.providerMetadata.openrouter.usage.cost, 0)
+    assert.equal(fastResult.providerMetadata.gateway.cost, 0)
   } finally {
     globalThis.fetch = originalFetch
     for (const [key, value] of Object.entries(original)) {

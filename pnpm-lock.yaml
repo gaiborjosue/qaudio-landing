@@ -30,8 +30,8 @@ importers:
         specifier: 2.118.0
         version: 2.118.0
       '@supermemory/eve':
-        specifier: 0.1.3
-        version: 0.1.3(eve@1.0.0-rc.1(ai@7.0.159(zod@4.6.7))(just-bash@3.6.0(supports-color@7.2.0))(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1))
+        specifier: 0.3.0
+        version: 0.3.0(eve@1.0.0-rc.1(ai@7.0.159(zod@4.6.7))(just-bash@3.6.0(supports-color@7.2.0))(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1))
       '@vercel/analytics':
         specifier: ^2.0.1
         version: 2.0.1(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -876,11 +876,11 @@ packages:
       '@opentelemetry/api':
         optional: true
 
-  '@supermemory/eve@0.1.3':
-    resolution: {integrity: sha512-Bm2tAjiLzcTNjRjogjPrK5HPVVporqR3L0ADtwKd665Af6MoLmWVRIsncEmEfuvQL4RVjGqedEwcTXc3U3WUtA==}
+  '@supermemory/eve@0.3.0':
+    resolution: {integrity: sha512-keyAWSOlSDoRkUyCRpXksHgy3V2zCCnsqi6wyi7V8ksTlLByF4huiNum3teiSRcA/Zd9NCjtgNeiTHts9LGCnA==}
     engines: {node: '>=24'}
     peerDependencies:
-      eve: '>=0.47.3 <1'
+      eve: ^1.0.0-rc.5
 
   '@swc/helpers@0.5.23':
     resolution: {integrity: sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw==}
@@ -3707,8 +3707,9 @@ packages:
       babel-plugin-macros:
         optional: true
 
-  supermemory@4.25.4:
-    resolution: {integrity: sha512-97ME3rlmu7OmsXJTb9OgXOD+3VUv4Wej0ZX9xezG+LKkMwrzi4xeeAZaOJFcr0oI/QQjcHG2WOzm+und1e7MFA==}
+  supermemory@5.1.7:
+    resolution: {integrity: sha512-lFBFPbx0uxJ2gFyYQzBEgyUOvu053FDDhsIkaQwKr6RtoOv841UjT6XXKr7JCKKExCLsqiheC4+UpLxPus4UAw==}
+    engines: {node: '>=18'}
     hasBin: true
 
   supports-color@7.2.0:
@@ -4726,10 +4727,10 @@ snapshots:
       '@supabase/realtime-js': 2.118.0
       '@supabase/storage-js': 2.118.0
 
-  '@supermemory/eve@0.1.3(eve@1.0.0-rc.1(ai@7.0.159(zod@4.6.7))(just-bash@3.6.0(supports-color@7.2.0))(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1))':
+  '@supermemory/eve@0.3.0(eve@1.0.0-rc.1(ai@7.0.159(zod@4.6.7))(just-bash@3.6.0(supports-color@7.2.0))(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1))':
     dependencies:
       eve: 1.0.0-rc.1(ai@7.0.159(zod@4.6.7))(just-bash@3.6.0(supports-color@7.2.0))(next@16.4.6(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
-      supermemory: 4.25.4
+      supermemory: 5.1.7
       zod: 4.4.3
 
   '@swc/helpers@0.5.23':
@@ -7931,7 +7932,7 @@ snapshots:
     optionalDependencies:
       '@babel/core': 7.29.7(supports-color@7.2.0)
 
-  supermemory@4.25.4: {}
+  supermemory@5.1.7: {}
 
   supports-color@7.2.0:
     dependencies:

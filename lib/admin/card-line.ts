@@ -55,7 +55,8 @@ export async function writeCardLine(product: {
         "Description:",
         product.description,
       ].join("\n"),
-      maxOutputTokens: 200,
+      // Ember uses output tokens for reasoning too. fitCardLine caps the visible text.
+      maxOutputTokens: 1024,
       abortSignal: AbortSignal.timeout(15_000),
     })
     const line = fitCardLine(text)

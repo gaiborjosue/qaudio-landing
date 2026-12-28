@@ -64,7 +64,8 @@ export const planModel = wrapLanguageModel({
 /** Simple chat and reads, copywriting, and context compaction. */
 export const fastModel = wrapLanguageModel({
   model: openrouter.chat(FAST_MODEL_ID, {
-    reasoning: { effort: "xhigh" },
+    // OpenRouter accepts max, but the installed SDK's effort type omits it.
+    extraBody: { reasoning: { effort: "max" } },
     usage: { include: true },
   }),
   middleware: openRouterUsage,
@@ -101,7 +102,7 @@ export const mainChatModel = auto({
     },
     [FAST_MODEL_ID]: {
       model: fastModel,
-      reasoning: "xhigh",
+      reasoning: "provider-default",
       modelContextWindowTokens: MAIN_CONTEXT_TOKENS,
       description:
         "Use only for clearly simple, read-only work: greetings, thanks, explanations or summaries of information already in the conversation, and a bounded lookup or listing in one domain (hours, products, news, deals, Instagram, or Google Business). Loading the domain skill and discovering its read tool is fine. Do not use for 3 or more distinct requested tasks, changes, follow-ups supplying details for unfinished work, image interpretation, research, or complex tool workflows. Read current site data when needed; never rely on memory for it.",
